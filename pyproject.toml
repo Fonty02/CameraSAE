@@ -1,0 +1,30 @@
+[project]
+name = "camerasae"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["click", "pyyaml"]
+
+[project.optional-dependencies]
+vggt = [
+    "filelock",
+    "numpy",
+    "opencv-python",
+    "pillow",
+    "safetensors",
+    "torch>=2.3.1",
+    "torchvision>=0.18.1",
+    "tqdm>=4.66",
+    "vggt @ git+https://github.com/facebookresearch/vggt.git@a288dd0f14786c93483e45524328726ab7b1b4ce",
+]
+
+[project.scripts]
+camerasae = "camerasae.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = ["camerasae", "parameters"]

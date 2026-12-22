@@ -1,0 +1,1 @@
+"""Default CameraSAE experiment configurations."""

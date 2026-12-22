@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Raw datasets are downloaded locally and should not be committed.
+/dataset/
+
+# Extracted camera tokens and run logs.
+/cache/
+
+# SAE training outputs.
+/checkpoints/
+
+#tests
+/tests/

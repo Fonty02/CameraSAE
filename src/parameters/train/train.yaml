@@ -1,0 +1,27 @@
+run_type: train
+environment: local
+parallel: true
+device: 'cuda:0'
+seed: 42
+
+cache_dir: cache
+out_dir: checkpoints
+model: VGGT
+datasets: [blendedmvs, co3d, eth3d, uco3d]
+token_type: camera
+layers_type: global
+layers_number: [0, 14, 23]
+split: {train: 0.70, validation: 0.15, test: 0.15}
+
+sae_type: [topk]  # Add matryoshka here to train both on each layer.
+hidden_dim: 8192
+k: 32
+group_sizes: [1024, 1024, 2048, 4096]  # Matryoshka only
+dead_tokens: 100000
+aux_alpha: 0.03125
+
+batch_size: 256
+learning_rate: 0.0003
+epochs: 100
+warmup: 10
+early_stopping: 5
