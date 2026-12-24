@@ -1,0 +1,11 @@
+checkpoint_dir: checkpoints
+cache_dir: cache
+dataset_root: dataset
+out_dir: atlas
+device: auto  # cuda:0 when available, otherwise CPU
+batch_size: 1024
+splits: [train, validation]
+selectivity:
+  min_auc: 0.65
+  min_scenes: 5
+  fdr: 0.05

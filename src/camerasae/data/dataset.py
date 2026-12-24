@@ -137,11 +137,15 @@ class SAEDataset(Dataset):
         """
         from safetensors import safe_open
 
-        key = f"tokens.{config['layers_type']}.{config['layer']}"
+        key = f"tokens.global.{config['layer']}"
         tokens = []
         for scene in scenes:
             with safe_open(Path(config["cache_dir"]) / scene, framework="pt") as file:
-                tokens.append(file.get_tensor(key))
+                token = file.get_tensor(key)
+                # The global cache stores the frame block first and the global block second.
+                if config["layers_type"] == "local":
+                    token = token[..., token.shape[-1] // 2:]
+                tokens.append(token)
         self.tokens = torch.cat(tokens).float()
 
     def __len__(self) -> int:

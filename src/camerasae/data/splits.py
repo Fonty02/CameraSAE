@@ -15,6 +15,11 @@ def collection_folder(config: dict) -> str:
     return f"{config['token_type']}_{config['layers_type']}_layers_{layers}"
 
 
+def training_cache_folder(config: dict) -> str:
+    """Return the concatenated-token cache folder for a training configuration."""
+    return collection_folder(config | {"layers_type": "global"})
+
+
 def split_scenes(config: dict) -> dict[str, list[str]]:
     """Shuffle whole scenes separately per dataset before merging the splits.
 
@@ -29,7 +34,7 @@ def split_scenes(config: dict) -> dict[str, list[str]]:
     root = Path(config["cache_dir"])
     splits = {"train": [], "validation": [], "test": []}
     for dataset in config["datasets"]:
-        folder = root / config["model"] / dataset / collection_folder(config)
+        folder = root / config["model"] / dataset / training_cache_folder(config)
         files = sorted(str(path.relative_to(root)) for path in folder.rglob("*.safetensors"))
         n = len(files)
         if n < 3:

@@ -102,7 +102,7 @@ def train(config: dict, output: Path, splits: dict[str, list[str]]) -> None:
     best = math.inf
     stale = 0
     warmup = config["warmup"]
-    label = f"{config['sae_type']} layer {config['layer']}"
+    label = f"{config['sae_type']} L{config['layer']} {output.name}"
     with (output / "history.csv").open("w", newline="") as file:
         history = csv.writer(file)
         history.writerow(["epoch", "learning_rate", "train_loss", "validation_loss"])

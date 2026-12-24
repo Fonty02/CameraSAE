@@ -231,5 +231,12 @@ __marimo__/
 # SAE training outputs.
 /checkpoints/
 
-#tests
-/tests/
+# Keep existing local tests out of Git.
+/tests
+!/tests/test_atlas.py
+
+# Generated camera SAE atlases.
+atlas/pairs
+atlas/VGGT
+TODO.md
+*.pdf

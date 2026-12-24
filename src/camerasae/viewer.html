@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CameraSAE · Atlas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#162739;font:14px/1.5 system-ui,sans-serif}
+header,section,aside{padding:20px}header,.row,.images{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#152839;color:white}header strong{font-size:21px;margin-right:12px}
+select,input,button{padding:7px;border:1px solid #c8d2dc;border-radius:6px;background:white;color:inherit;font:inherit;max-width:100%}
+header select{color:#152839}button,select,tr{cursor:pointer}button:hover,tr:hover,.chosen{background:#dcf4ef}
+main{display:grid;grid-template-columns:310px minmax(0,1fr)}aside{background:white;border-right:1px solid #dde4ea}
+h2,h3,p{margin:0 0 12px}small,.hint{color:#54687b}input[type=number]{width:88px}label{display:inline-block}
+table{width:100%;font-size:13px;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:6px;border-bottom:1px solid #e8edef}
+td:first-child,th:first-child{text-align:left}.row{margin-bottom:13px}.stats{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:16px}
+.stats div,article,.chart{background:white;border:1px solid #dde4ea;padding:12px;border-radius:10px}
+.stats strong{display:block;font-size:20px}.chart{display:flex;gap:6px;overflow:auto;margin-bottom:20px}
+.bin{text-align:center;min-width:60px;flex:1;font-size:12px}.bar{height:68px;display:flex;align-items:end;justify-content:center}
+.bar div{background:#138678;width:68%;border-radius:4px 4px 0 0}
+#gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px}
+.images{flex-wrap:nowrap;gap:5px;margin:9px 0}.images div{position:relative;flex:1;min-width:0}img,svg{width:100%;display:block;aspect-ratio:1}svg{position:absolute;inset:0}
+article b{color:#087368;float:right}article{overflow-wrap:anywhere}#notice{color:#a73513}#notice:not(:empty){padding:15px}
+@media(max-width:800px){main{display:block}aside{max-height:315px;overflow:auto}section{padding:12px}}
+#lookup{background:#e8eef2;padding:12px 20px;margin:0}#lookup[hidden]{display:none}
+#results{margin-bottom:20px;overflow:auto}#results tr{cursor:default}#results details{margin-top:8px}
+#results summary{cursor:pointer;color:#087368}#results th{white-space:nowrap}#results strong{color:#087368}
+</style>
+<header><strong>CameraSAE / Atlas</strong>
+<select id="split" aria-label="Split"></select><select id="run" aria-label="SAE"></select>
+<span id="coverage"></span></header>
+<div id="lookup" class="row" hidden><strong>Cerca in tutti i SAE</strong>
+<select id="property" aria-label="Proprietà"><option value="">Scegli una proprietà</option></select>
+<select id="layer" aria-label="Layer"><option value="">Tutti i layer</option></select>
+<select id="matches" aria-label="Candidati" hidden></select></div>
+<div id="notice" role="alert"></div>
+<main>
+<aside>
+<h3>Latenti</h3>
+<div class="row"><select id="status" aria-label="Stato" hidden><option value="">Tutti gli stati</option></select></div>
+<div class="row"><label>ID <input id="latent" type="number" min="0"></label>
+<label>Scene ≥ <input id="minimum" type="number" min="0" value="0"></label></div>
+<div class="row"><select id="sort" aria-label="Ordina per">
+<option value="scene_count">Scene</option><option value="frequency">Frequenza</option>
+<option value="max">Massimo</option><option value="mean">Media</option>
+<option value="references">Riferimenti attivi</option><option value="id">ID crescente</option></select>
+<button id="prev">‹</button><span id="page"></span><button id="next">›</button></div>
+<table><thead><tr><th>ID</th><th>Attivi</th><th>Max</th><th>Scene</th></tr></thead><tbody id="rows"></tbody></table>
+</aside>
+<section>
+<h2 id="title"></h2>
+<p class="hint">A è il riferimento. L’attivazione è misurata sul token di B nel contesto dell’intera scena.</p>
+<div class="stats" id="stats"></div>
+<div id="results"></div>
+<div class="row"><strong>Frequenza per intervallo</strong>
+<select id="source" aria-label="Geometria"><option value="gt">Ground truth</option><option value="pred">Predizione VGGT</option></select>
+<select id="metric" aria-label="Metrica"><option value="rotation_deg">Rotazione (°)</option>
+<option value="baseline">Distanza relativa</option><option value="epipolar_deg">Orientamento epipolare (°)</option>
+<option value="dispersion">Dispersione epipolare</option>
+<option value="direction.x">Direzione X</option><option value="direction.y">Direzione Y</option><option value="direction.z">Direzione Z</option></select></div>
+<div class="chart" id="chart"></div>
+<div class="row"><strong>Coppie più attive</strong>
+<select id="n" aria-label="Numero di coppie"><option>8</option><option selected>20</option><option>100</option></select>
+<label><input type="checkbox" id="distinct" checked> Scene diverse</label>
+<label><input type="checkbox" id="control"> Controesempio (z = 0)</label>
+<label><input type="checkbox" id="lines"> Rette epipolari</label></div>
+<div id="gallery"></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const fmt = x => x == null ? '—' : x.toFixed(2)
+const pct = x => fmt(100*x)+'%'
+const esc = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;')
+const statuses={inactive:'Inattivo',insufficient_evidence:'Evidenza insufficiente',unexplained:'Senza associazioni replicate',
+  geometry:'Selettività geometrica',context:'Selettività di contesto'}
+let runs, data, page=0, selected, request=0, matches=[]
+function analysisFilters() {
+  $('status').hidden=$('lookup').hidden=!data.analysis
+  if (!data.analysis || $('status').length>1) return
+  data.analysis.statuses.forEach((s,i)=>$('status').add(new Option(statuses[s],i)))
+  data.analysis.properties.forEach(s=>$('property').add(new Option(s,s)))
+  const layers=new Set(runs[$('split').value].map(path=>path.split('/').find(x=>x.startsWith('layer_'))))
+  for (const layer of layers) $('layer').add(new Option(layer,layer))
+}
+function showMatches() {
+  const found=matches.filter(m=>!$('layer').value || m.run.includes('/'+$('layer').value+'/'))
+  $('matches').hidden=!$('property').value
+  $('matches').replaceChildren(new Option(found.length+' risultati · ordina per AUROC train',''))
+  for (const m of found) {
+    const label=m.run.split('/').slice(1).join(' · ').replace(/camera_(global|local)_layers_[0-9_]+/,'$1')
+    $('matches').add(new Option(label+' · #'+m.latent+' · val '+fmt(+m.validation_auc),m.run+'|'+m.latent))
+  }
+}
+$('property').onchange=async()=>{
+  const property=$('property').value
+  const rows=property ? await get('matches',{property}) : []
+  if ($('property').value===property) { matches=rows;showMatches() }
+}
+$('layer').onchange=showMatches
+$('matches').onchange=()=>{
+  if (!$('matches').value) return
+  const [run,id]=$('matches').value.split('|')
+  $('run').value=runs[$('split').value].indexOf(run)
+  selected=+id
+  $('status').value=''
+  $('minimum').value=0
+  summary(true)
+}
+function associations(result) {
+  if (!result) return ''
+  const passed=result.effects.filter(r=>r.passed)
+  const title='<h3>'+statuses[result.status]+'</h3>'
+  if (!result.effects.length) return title+'Nessuna risposta positiva su A o B nei due split.'
+  const line=r=>`<tr><td>${esc(r.property)}</td><td>${fmt(r.train_auc)}</td><td>${fmt(r.validation_auc)}</td>
+    <td>${r.train_support} / ${r.validation_support}</td><td>${r.q==null?'—':r.q.toPrecision(2)}</td></tr>`
+  const table=rows=>`<table><thead><tr><th>Proprietà</th><th>AUROC train</th><th>AUROC val</th>
+    <th>Scene train / val</th><th>q</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table>`
+  const a=data.analysis
+  return title+'<p class="hint">Associazioni con le annotazioni GT · AUROC ≥ '+a.min_auc+
+    ' sui due split · almeno '+a.min_scenes+' scene informative · q ≤ '+a.fdr+'</p>'+
+    (passed.length ? table(passed) : '')+
+    '<details><summary>Altre proprietà e risultati esplorativi</summary>'+table(result.effects.filter(r=>!r.passed))+
+    '<small>q assente se la proprietà non supera la selezione sul training. Per i dataset, il supporto è la dimensione del gruppo minore.</small></details>'
+}
+async function get(path, args={}) {
+  const res = await fetch('/'+path+'?'+new URLSearchParams(args))
+  if (!res.ok) throw Error('Impossibile caricare '+path+' ('+res.status+')')
+  return res.json()
+}
+window.onunhandledrejection = e => $('notice').textContent=e.reason.message
+function params() {return {split:$('split').value,run:$('run').value}}
+function changeSplit() {
+  const last=$('run').selectedOptions[0]?.text
+  $('run').replaceChildren()
+  runs[$('split').value].forEach((path,i)=>{
+    const label=path.replace('VGGT/camera_','').replace('_layers_0_14_23','').replaceAll('/',' · ')
+    $('run').add(new Option(label,i,false,label===last))
+  })
+  if (!$('run').length) throw Error('Nessun SAE disponibile per questo split.')
+  return summary(true)
+}
+async function summary(keep=false) {
+  const id=++request, result=await get('summary',params())
+  if (id!==request) return
+  data=result
+  analysisFilters()
+  const total=data.frequency.length
+  $('coverage').textContent=data.frequency.filter(x=>x>0).length+' / '+total+' attivi su B'
+  $('latent').max=total-1
+  $('latent').value=keep && selected<total ? selected : data.scene_count.indexOf(Math.max(...data.scene_count))
+  page=0
+  return detail()
+}
+function table() {
+  const sort=$('sort').value
+  const ids=data.frequency.map((_,i)=>i).filter(i=>data.scene_count[i]>=+$('minimum').value &&
+    (!data.status || !$('status').value || data.status[i]===+$('status').value))
+  if (sort!=='id') ids.sort((a,b)=>data[sort][b]-data[sort][a])
+  const pages=Math.max(1,Math.ceil(ids.length/25))
+  page=Math.max(0,Math.min(pages-1,page))
+  $('page').textContent=(page+1)+'/'+pages
+  $('rows').innerHTML=ids.slice(25*page,25*page+25).map(i=>
+    `<tr data-id="${i}" class="${selected===i?'chosen':''}"><td>${i}</td><td>${pct(data.frequency[i])}</td><td>${fmt(data.max[i])}</td><td>${data.scene_count[i]}</td></tr>`).join('')
+}
+// The same color marks a point in A and its corresponding line Fp in B.
+function overlay(F,ref) {
+  if (!$('lines').checked || !F) return ''
+  return '<svg viewBox="0 0 518 518">'+['#ff5151','#00dbff','#ffdb27'].map((color,j)=>{
+    const x=103+156*j,y=415-156*j
+    if (ref) return `<circle cx="${x}" cy="${y}" r="8" fill="${color}" stroke="#111"/>`
+    const [a,b,c]=F.map(r=>r[0]*x+r[1]*y+r[2]), d=a*a+b*b
+    if (!d) return ''
+    const u=-a*c/d,v=-b*c/d,t=800/Math.sqrt(d)
+    return `<line x1="${u-b*t}" y1="${v+a*t}" x2="${u+b*t}" y2="${v-a*t}" stroke="${color}" stroke-width="4"/>`
+  }).join('')+'</svg>'
+}
+function photo(p,frame,label,lines='') {
+  const url='/image?'+new URLSearchParams({split:$('split').value,scene:p.scene_id,frame})
+  return `<div><img loading="lazy" src="${url}" alt="${label}">${lines}<small>${label}</small></div>`
+}
+function card(p) {
+  const c=p.control
+  return `<article><b>z ${fmt(p.activation)}</b>${esc(p.dataset)} · ${esc(p.scene)}
+    <div class="images">${photo(p,0,'A · '+p.reference,overlay(p.F,true))}
+    ${photo(p,p.frame_index,'B · '+p.frame_id,overlay(p.F,false))}
+    ${$('control').checked && c ? photo(c,c.frame_index,'z = 0 · '+c.frame_id):''}</div>
+    Rot. ${fmt(p.rotation_deg)}° · Distanza ${fmt(p.baseline)} · Epipolare ${fmt(p.epipolar_deg)}°<br>
+    <small>Direzione XYZ ${p.direction?.map(fmt).join(', ') ?? '—'} · FoV ${p.fov_deg?.map(fmt).join('° × ')}°</small></article>`
+}
+async function detail() {
+  if (!$('latent').checkValidity()) return
+  selected=+$('latent').value
+  table()
+  const id=++request, result=await get('detail',{...params(),latent:selected,source:$('source').value,
+    metric:$('metric').value,n:$('n').value,distinct:+$('distinct').checked})
+  if (id!==request) return
+  $('notice').textContent=''
+  const {stats:s,profile:p,edges,examples}=result
+  $('results').innerHTML=associations(result.selectivity)
+  $('title').textContent='Latente '+selected+(s.scene_count<5?' · supporto limitato':'')
+  $('stats').innerHTML=Object.entries({'Coppie attive':s.count,'Scene':s.scene_count,'Frequenza B':pct(s.frequency),
+    'Frequenza A':pct(s.reference_frequency),'Media positiva':fmt(s.mean),'Massimo':fmt(s.max)})
+    .map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('')
+  const max=Math.max(...p.frequency)||1
+  $('chart').innerHTML=p.frequency.map((f,i)=>{
+    const range=i===0?'&lt; '+edges[0]:i===edges.length?'≥ '+edges[i-1]:edges[i-1]+'–'+edges[i]
+    return `<div class="bin" title="${p.count[i]} coppie · attivazione media ${fmt(p.mean[i])}">${p.count[i]?pct(f):'—'}
+      <div class="bar"><div style="height:${100*f/max}%"></div></div>${range}<br><small>${p.scenes[i]} scene</small></div>`
+  }).join('')
+  const render=()=>$('gallery').innerHTML=examples.map(card).join('')||'Nessuna attivazione positiva su B.'
+  $('control').onchange=$('lines').onchange=render
+  render()
+}
+$('rows').onclick=e=>{$('latent').value=e.target.closest('tr').dataset.id;detail()}
+$('prev').onclick=()=>{page--;table()}
+$('next').onclick=()=>{page++;table()}
+$('status').onchange=$('sort').onchange=$('minimum').onchange=()=>{page=0;table()}
+for (const key of ['metric','source','distinct','latent','n']) $(key).onchange=detail
+$('split').onchange=changeSplit
+$('run').onchange=()=>summary()
+get('runs').then(result=>{
+  runs=result
+  for (const split in runs) $('split').add(new Option(split,split))
+  return changeSplit()
+})
+</script>
+</html>

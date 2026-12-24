@@ -54,11 +54,77 @@ uv run camerasae train
 uv run camerasae train --parameters src/parameters/train/train.yaml
 ```
 
-[train.yaml](src/parameters/train/train.yaml) avvia un [TopK SAE](https://github.com/openai/sparse_autoencoder/blob/main/sparse_autoencoder/model.py) per ciascun layer 0, 14 e 23. Ogni token seleziona fino a 32 feature su 8192. Per aggiungere tre run [Matryoshka](https://arxiv.org/abs/2503.17547), impostare `sae_type: [topk, matryoshka]`. Questa variante usa lo stesso TopK per token e media gli errori di ricostruzione dei dizionari annidati da 1024, 2048, 4096 e 8192 feature.
+[train.yaml](src/parameters/train/train.yaml) avvia un [TopK SAE](https://github.com/openai/sparse_autoencoder/blob/main/sparse_autoencoder/model.py) per ogni combinazione di layer e iperparametri. Ogni token seleziona fino a `k` feature su `hidden_dim`. Per [Matryoshka](https://arxiv.org/abs/2503.17547) la griglia tiene solo i `group_sizes` inferiori alla `hidden_dim` della run e verifica che la loro somma sia uguale a `hidden_dim`.
 
-All'avvio la grid fissa l'elenco dei file presenti in cache. Il seed 42 determina lo split per scene di ciascun dataset (70% training, 15% validation, 15% test, con arrotondamento). Ogni SAE aggrega i token del proprio layer sui quattro dataset. Il test resta escluso dal caricamento. La normalizzazione e il bias iniziale dipendono solo dal training.
+Per esempio, con tre layer e un'unica architettura, questi parametri generano 12 run.
 
-Il training dura fino a 100 epoche. Dopo 10 epoche di warmup lineare, 5 epoche consecutive senza miglioramenti in validation fermano la run. In `checkpoints/VGGT/<raccolta>/<sae_type>/layer_<indice>/` si trovano `config.yaml`, `splits.json`, `history.csv` e il checkpoint con la loss di validation più bassa, `best.safetensors`.
+```yaml
+hidden_dim: [4096, 8192]
+k: [16, 32]
+seed: 42
+```
+
+Le run che condividono cache e seed usano lo stesso split per scene di ciascun dataset (70% training, 15% validation, 15% test, con arrotondamento). Il test resta escluso dal caricamento. La normalizzazione e il bias iniziale dipendono solo dal training.
+
+Nel training, `layers_type: global` usa l'intero vettore della cache `global` e `layers_type: local` usa la seconda metà dello stesso vettore, cioè il token del blocco global. `layers_type: [global, local]` addestra entrambe le varianti sulle stesse scene.
+
+Ogni run salva `config.yaml`, `splits.json`, `history.csv` e `best.safetensors` nella propria cartella, ad esempio `checkpoints/VGGT/camera_global_layers_0_14_23/topk/layer_0/hidden_4096_k_16_seed_42/`. Altri iperparametri espressi come liste aggiungono nome e valore al percorso. Il launcher salta una configurazione se un tentativo con gli stessi parametri di training ha raggiunto il limite di epoche o l'early stopping e ha salvato il miglior checkpoint. Se deve rilanciarla e la cartella esiste già, il nuovo tentativo riceve il suffisso `_run_2`, `_run_3` e così via.
+
+## ATLAS dei latenti
+
+```bash
+uv run --extra vggt camerasae atlas build
+uv run --extra vggt camerasae atlas serve
+```
+
+Aprire [il visualizzatore locale](http://127.0.0.1:8080). Selezionare un SAE, uno split e un latente. La classifica mostra le coppie per intensità decrescente. **Scene diverse** conserva il massimo per scena. **Controesempio** mostra, se disponibile, il frame inattivo più vicino a B nell'ordine della stessa scena. **Rette epipolari** associa ogni punto colorato di A alla retta dello stesso colore in B.
+
+VGGT ha elaborato l'intera scena. Ogni coppia associa il riferimento A al token di B in quel contesto multivista. Il grafico riporta la frazione di B con attivazione positiva su tutte le coppie dell'intervallo. Il numero di scene indica la copertura dell'intervallo. La scheda segnala i latenti attivi su B in meno di cinque scene.
+
+Il comando `build` trova i checkpoint completati, accorpa i tentativi con pesi identici e salta i file già generati. Per una singola run usare `--checkpoint checkpoints/VGGT/.../hidden_8192_k_32_seed_42` con il percorso della cartella. Entrambi i comandi accettano `--parameters` e usano [atlas.yaml](src/parameters/atlas/atlas.yaml) di default. Il device automatico usa CUDA quando disponibile. Cambiare `out_dir` se si sostituiscono pesi o cache oppure si cambia lo split. Il test è escluso.
+
+### Consultazione da Python
+
+```python
+import torch
+from camerasae.atlas import Atlas
+
+# Percorso della run relativo a checkpoints/, incluso l'eventuale suffisso _run_N.
+run = "VGGT/camera_global_layers_0_14_23/topk/layer_14/hidden_8192_k_32_seed_42"
+atlas = Atlas(run, split="train")
+j = 4332
+print(atlas.statistics(j))
+print(atlas.top_pairs(j, n=8, distinct_scenes=True))
+poses = atlas.geometry(j)  # Coppie attive ordinate per intensità
+profile = atlas.profile(j, "gt.rotation_deg", torch.tensor([5, 15, 30, 60, 90]))
+```
+
+In `atlas/pairs/` gli ID delle coppie sono condivisi fra SAE dello stesso split. Il manifest `scenes.json` collega ciascuna scena al file originale della cache. Gli ID delle viste possono differire dalla posizione nella sequenza. Per i video il visualizzatore recupera timestamp e distorsione dalle annotazioni uCO3D.
+
+Le colonne `gt.*` e `pred.*` distinguono annotazioni e predizioni. La direzione è quella del centro di B nel sistema OpenCV di A (destra, basso, avanti). La distanza è divisa per la mediana delle distanze positive della scena. L'orientamento epipolare è una media circolare modulo 180° su una griglia di nove punti. Le quantità geometriche indefinite sono `NaN` e vengono escluse dai rispettivi grafici.
+
+Ogni run conserva un file SafeTensors per split. Per il latente `j`, la sezione `offsets[j]:offsets[j+1]` di `pair_ids` e `activations` contiene tutte le risposte positive su B. Le risposte su A usano `reference_offsets`, `reference_ids` (indici di scena) e `reference_activations`. Gli zeri sono impliciti. I prossimi esperimenti sono descritti in [TODO.md](TODO.md).
+
+### Selettività automatica
+
+Dopo aver costruito entrambi gli split, eseguire l'analisi e poi avviare il visualizzatore. Ripetere l'analisi se cambia il catalogo dei SAE, perché la correzione statistica è comune a tutte le run.
+
+```bash
+uv run --extra vggt camerasae atlas analyze
+uv run --extra vggt camerasae atlas serve
+```
+
+In **Cerca in tutti i SAE** selezionare una proprietà e, facoltativamente, un layer. La scheda mostra le associazioni replicate, ordinate per AUROC di training. Le altre sono consultabili in **Altre proprietà e risultati esplorativi**. La ricerca usa sempre le annotazioni GT, anche quando si visualizzano le predizioni di VGGT nella galleria.
+
+Il file `atlas/selectivity.csv` contiene una riga per associazione replicata. Ogni SAE conserva anche un file `selectivity.safetensors` con lo stato di tutti i latenti e i punteggi per quelli osservati in almeno uno split. Da Python usare `atlas.selectivity(j)` per leggere lo stato e la lista `effects`.
+
+**Come leggere una AUROC.** Per ciascuna scena confrontiamo l'attivazione su un B con la proprietà e su un B senza. Una AUROC di 0,80 significa che il primo ha il valore maggiore nell'80% dei confronti, contando i pareggi come mezzo successo. Facciamo la media a pari peso fra scene con almeno tre esempi per classe. Le scene senza risposta contribuiscono 0,50. Per il supporto e il test dei segni contiamo soltanto le scene con AUROC diversa da 0,50.
+
+- Le proprietà geometriche includono rotazioni relative, distanza normalizzata, direzioni con segno e assi (componente unitaria in valore assoluto ≥ 0,8), FoV e geometria epipolare. Per le rette richiediamo dispersione ≤ 0,25 e orientamento entro 15° dalla direzione indicata. I confronti entro scena escludono le coppie con direzione o orientamento epipolare indefiniti. Le definizioni complete sono in [selectivity.py](src/camerasae/selectivity.py).
+- I controlli di contesto includono la posizione nella sequenza e il confronto tra A e ciascun B. Per il dataset confrontiamo scene diverse. Il punteggio binario indica se la frequenza su B supera la mediana delle frequenze di scena del training. Misuriamo la sua AUROC per un dataset contro gli altri, con test esatto di Fisher e supporto pari alla dimensione del gruppo minore.
+- Per impostazione predefinita selezioniamo sul training le proprietà con AUROC ≥ 0,65 e supporto ≥ 5. In validation applichiamo un test dei segni unilaterale sulle scene informative, salvo il caso dataset. Correggiamo insieme tutti i valori p di validation dei candidati con Benjamini–Hochberg. Per la replica richiediamo q ≤ 0,05 e le stesse soglie di effetto e supporto. Un q assente indica una proprietà esclusa dalla selezione iniziale.
+
+Un latente è `inactive` se non risponde mai su A o B nei due split. Lo stato `insufficient_evidence` indica che in almeno uno split né A né B raggiungono cinque scene attive. Gli altri stati sono `unexplained` se nessuna ipotesi supera i criteri, `context` se passano solo controlli di contesto e `geometry` se passa almeno una proprietà geometrica. Lo stesso latente può rispondere a più proprietà correlate. Questi risultati sono esplorativi, anche perché la validation è stata usata per selezionare i checkpoint. Il test rimane riservato.
 
 ## Test
 
