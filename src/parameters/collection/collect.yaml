@@ -1,6 +1,6 @@
 datasets: ['blendedmvs', 'co3d', 'eth3d', 'uco3d']
 device: 'cuda:0'
-layers_type: ['global']
+layers_type: global
 layers_number: [0, 14, 23]
 token_type: ['camera']
 batch_size: 32  # Scenes per DataLoader batch, one full scene per forward.

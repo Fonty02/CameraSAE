@@ -33,13 +33,6 @@ def training_finished(output: Path, config: dict) -> bool:
         if last_epoch not in (config["epochs"], early_stop):
             return False
 
-        # Older local runs read frame tokens from a separate cache.
-        if config["layers_type"] == "local":
-            splits = json.loads((output / "splits.json").read_text())
-            folder = training_cache_folder(config)
-            if any(folder not in Path(scene).parts for scene in splits["train"]):
-                return False
-
         # A checkpoint can exist even if a run was interrupted before its last save.
         with safe_open(output / "best.safetensors", framework="np") as checkpoint:
             metadata = checkpoint.metadata() or {}
@@ -53,6 +46,12 @@ class Run:
     """One resolved extraction or training configuration."""
 
     config: dict
+
+    def __post_init__(self) -> None:
+        if self.config["run_type"] == "collect" and self.config["layers_type"] != "global":
+            raise ValueError("Extraction requires layers_type: global")
+        if self.config["run_type"] == "train" and self.config["layers_type"] not in ("local", "global"):
+            raise ValueError("Training requires layers_type: local or global")
 
     @property
     def output_dir(self) -> Path:
@@ -155,8 +154,8 @@ class ParallelRun:
             config = parameters | dict(zip(axes, values))
             if config["model"] != "VGGT" or config["token_type"] != "camera":
                 raise ValueError("Only VGGT camera tokens are supported")
-            if config["layers_type"] not in ("local", "global") or not config["layers_number"]:
-                raise ValueError("Select local or global and at least one layer")
+            if not config["layers_number"]:
+                raise ValueError("Select at least one layer")
             if self.training and config["sae_type"] == "matryoshka":
                 # Resolve the shared group list before comparing with past runs.
                 hidden_dim = config["hidden_dim"]

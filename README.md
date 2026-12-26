@@ -34,11 +34,10 @@ La configurazione predefinita è [collect.yaml](src/parameters/collection/collec
 
 ## Risultati
 
-Ogni run salva la configurazione risolta e un file per scena sotto `cache/VGGT/<dataset>/camera_<tipo>_layers_<indici>/`. La prima dimensione di ogni tensore segue l'ordine di `frame_id`. I metadata `dataset`, `scene`, `reference_frame`, `paths` e, per i video, `timestamps` permettono di risalire agli input. I percorsi sono relativi a `dataset_root`, i timestamp in secondi.
+L'estrazione salva i token unicamente come `tokens.global.<layer>`. Scrive la configurazione risolta e un file per scena sotto `cache/VGGT/<dataset>/camera_global_layers_<indici>/`. La prima dimensione di ogni tensore segue l'ordine di `frame_id`. I metadata `dataset`, `scene`, `reference_frame`, `paths` e, per i video, `timestamps` permettono di risalire agli input. I percorsi sono relativi a `dataset_root`, i timestamp in secondi.
 
 | Chiave | Contenuto |
 | --- | --- |
-| `tokens.local.<layer>` | 1024 valori del blocco frame |
 | `tokens.global.<layer>` | 2048 valori, concatenazione frame e global dello stesso layer |
 | `pred.pose_enc`, `pred.extrinsic`, `pred.intrinsic` | Predizioni finali della camera head |
 | `gt.extrinsic` | Pose OpenCV world-to-camera del dataset |

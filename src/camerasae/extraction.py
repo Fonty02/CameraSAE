@@ -50,13 +50,11 @@ def extract_scene(model: VGGTModel, frames: list[Frame], config: dict, output: P
     predictions = model(images)
     tensors.update({f"pred.{key}": value[0].cpu() for key, value in predictions.items()})
     captured = model.camera_tokens()
-    kind = config["layers_type"]
     for layer in config["layers_number"]:
-        token = captured[f"aggregator.frame_blocks.{layer}"][0]
-        if kind == "global":
-            # Match the concatenation order of VGGT's camera head input.
-            token = torch.cat((token, captured[f"aggregator.global_blocks.{layer}"][0]), dim=-1)
-        tensors[f"tokens.{kind}.{layer}"] = token
+        frame_token = captured[f"aggregator.frame_blocks.{layer}"][0]
+        global_token = captured[f"aggregator.global_blocks.{layer}"][0]
+        # Match the concatenation order of VGGT's camera head input.
+        tensors[f"tokens.global.{layer}"] = torch.cat((frame_token, global_token), dim=-1)
 
     metadata = {
         "dataset": config["datasets"],
@@ -80,7 +78,7 @@ def extract(config: dict, output: Path) -> None:
     """Collect all layers in one forward per scene, skipping only GPU OOMs.
 
     Args:
-        config: Resolved parameters for a single dataset and layer type.
+        config: Resolved parameters for a single dataset.
         output: Run directory for tensors and the failure log.
     """
     dataset = ExtractionDataset(config["datasets"], config["dataset_root"])
@@ -90,8 +88,7 @@ def extract(config: dict, output: Path) -> None:
     model = VGGTModel(config["device"])
     for layer in config["layers_number"]:
         model.register_hook(f"aggregator.frame_blocks.{layer}")
-        if config["layers_type"] == "global":
-            model.register_hook(f"aggregator.global_blocks.{layer}")
+        model.register_hook(f"aggregator.global_blocks.{layer}")
 
     # Flatten the batches so progress counts scenes, including skipped ones.
     scenes = (
@@ -99,7 +96,7 @@ def extract(config: dict, output: Path) -> None:
         for names, padded, masks in loader
         for scene, row, mask in zip(names, padded, masks)
     )
-    label = f"{config['datasets']}/{config['layers_type']}"
+    label = f"{config['datasets']}/global"
     saved = 0
     try:
         with (output / "failed_scenes.jsonl").open("w") as log:
