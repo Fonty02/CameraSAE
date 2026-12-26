@@ -53,7 +53,12 @@ uv run camerasae train
 uv run camerasae train --parameters src/parameters/train/train.yaml
 ```
 
-[train.yaml](src/parameters/train/train.yaml) avvia un [TopK SAE](https://github.com/openai/sparse_autoencoder/blob/main/sparse_autoencoder/model.py) per ogni combinazione di layer e iperparametri. Ogni token seleziona fino a `k` feature su `hidden_dim`. Per [Matryoshka](https://arxiv.org/abs/2503.17547) la griglia tiene solo i `group_sizes` inferiori alla `hidden_dim` della run e verifica che la loro somma sia uguale a `hidden_dim`.
+[train.yaml](src/parameters/train/train.yaml) addestra TopK e Matryoshka per ogni combinazione di layer e iperparametri.
+
+- **TopK** seleziona i `k` valori più alti per token e poi applica ReLU ai valori selezionati. [Implementazione OpenAI](https://github.com/openai/sparse_autoencoder/blob/main/sparse_autoencoder/model.py#L806-L826)
+- **Matryoshka** applica ReLU prima di selezionare fino a `batch_size × k` attivazioni positive nell'intero batch di training. Ricostruisce il token con ciascun prefisso del dizionario. In validazione e nell'atlante usa una soglia stimata durante il training e salvata nel checkpoint. La griglia tiene i `group_sizes` inferiori a `hidden_dim` e verifica che la loro somma sia uguale a `hidden_dim`. [Paper, §3.2 e appendice B](https://arxiv.org/html/2503.17547#S3.SS2)
+
+L'atlante legge i checkpoint Matryoshka precedenti con il TopK per token usato per addestrarli. Le nuove run registrano `matryoshka_activation: batchtopk` in `config.yaml`.
 
 Per esempio, con tre layer e un'unica architettura, questi parametri generano 12 run.
 

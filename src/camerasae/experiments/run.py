@@ -52,6 +52,9 @@ class Run:
             raise ValueError("Extraction requires layers_type: global")
         if self.config["run_type"] == "train" and self.config["layers_type"] not in ("local", "global"):
             raise ValueError("Training requires layers_type: local or global")
+        if self.config["run_type"] == "train" and self.config["sae_type"] == "matryoshka":
+            # Saved configurations identify the activation used by the training attempt.
+            self.config = {"matryoshka_activation": "batchtopk", **self.config}
 
     @property
     def output_dir(self) -> Path:

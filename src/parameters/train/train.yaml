@@ -14,7 +14,7 @@ layers_type: [global, local]
 layers_number: [0, 14, 23]
 split: {train: 0.70, validation: 0.15, test: 0.15}
 
-sae_type: [topk,matryoshka]  # Add matryoshka here to train both on each layer.
+sae_type: [matryoshka]  # TopK per token, Matryoshka con BatchTopK durante il training.
 hidden_dim: [4096,8192,16384]
 k: [4,8,16,32,64,128]
 group_sizes: [1024, 1024, 2048, 4096, 8192]  # Matryoshka keeps only sizes below hidden_dim.

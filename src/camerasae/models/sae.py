@@ -12,7 +12,7 @@ class SAE(nn.Module):
         Args:
             input_dim: Width of each input token.
             hidden_dim: Number of dictionary features.
-            k: Target number of active features per token.
+            k: Sparsity budget in active features per token.
         """
         super().__init__()
         if not 0 < k <= hidden_dim:

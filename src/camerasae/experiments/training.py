@@ -25,7 +25,7 @@ def build_sae(config: dict, input_dim: int) -> SAE:
     """
     args = (input_dim, config["hidden_dim"], config["k"])
     if config["sae_type"] == "matryoshka":
-        return MatryoshkaSAE(*args, config["group_sizes"])
+        return MatryoshkaSAE(*args, config["group_sizes"], activation=config.get("matryoshka_activation", "batchtopk"))
     if config["sae_type"] == "topk":
         return TopKSAE(*args)
     raise ValueError(f"Unknown SAE type: {config['sae_type']}")

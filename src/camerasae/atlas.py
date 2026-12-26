@@ -31,7 +31,7 @@ def _save(path: Path, tensors: dict[str, Tensor]) -> None:
 def _same_weights(first: Path, second: Path) -> bool:
     """Compare retry weights independently of SafeTensors metadata ordering."""
     a, b = load_file(first), load_file(second)
-    return all(torch.equal(value, b[key]) for key, value in a.items())
+    return a.keys() == b.keys() and all(torch.equal(value, b[key]) for key, value in a.items())
 
 
 def _checkpoints(root: Path, checkpoint: Path | None):
@@ -93,7 +93,7 @@ def encode_split(model: SAE, tokens: Tensor, references: Tensor, batch_size: int
     chunks = []
     for start in range(0, len(tokens), batch_size):
         z = model.encode(tokens[start:start + batch_size])
-        # Both TopK variants apply ReLU, so nonzero entries are precisely the positives.
+        # ReLU makes nonzero entries precisely the positives.
         row, feature = z.nonzero(as_tuple=True)
         chunks.append((row + start, feature, z[row, feature]))
     rows, latents, values = (torch.cat(parts).cpu() for parts in zip(*chunks))
@@ -167,9 +167,13 @@ def build_atlas(config: dict, checkpoint: Path | None = None) -> None:
             tokens = SAEDataset(params, files).tokens.to(device)
             for folder, run, output in tqdm(runs, desc=f"{split} L{layer} {kind} ({device})", unit="SAE"):
                 # The checkpoint already contains all parameters and the training scale.
+                weights = load_file(folder / "best.safetensors", device=device)
+                if run["sae_type"] == "matryoshka" and "matryoshka_activation" not in run:
+                    activation = "batchtopk" if "threshold" in weights else "topk"
+                    run = run | {"matryoshka_activation": activation}
                 with torch.device("meta"):
                     model = build_sae(run, tokens.shape[1])
-                model.load_state_dict(load_file(folder / "best.safetensors", device=device), assign=True)
+                model.load_state_dict(weights, assign=True)
                 _save(output, encode_split(model.eval(), tokens, references, config["batch_size"]))
 
 
